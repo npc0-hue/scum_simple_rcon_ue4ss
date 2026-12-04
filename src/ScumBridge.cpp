@@ -7,6 +7,7 @@
 #include <fstream>
 #include <locale>
 #include <sstream>
+#include <string_view>
 
 #include <DynamicOutput/DynamicOutput.hpp>
 #include <Unreal/FOutputDevice.hpp>
@@ -50,6 +51,11 @@ namespace
     {
         return path.string();
     }
+
+    auto structured_error(std::string_view code, std::string_view detail) -> std::string
+    {
+        return "error: code=" + std::string{code} + "; detail=" + std::string{detail};
+    }
 }
 
 namespace simple_rcon
@@ -83,19 +89,19 @@ namespace simple_rcon
         const auto cmd = trim_command(command);
         if (cmd.empty())
         {
-            return "error: empty command";
+            return structured_error("empty_command", "command text is empty");
         }
 
         std::scoped_lock lock{m_mutex};
         if (!m_unreal_ready)
         {
-            return "error: Unreal bridge not ready yet";
+            return structured_error("unreal_bridge_unavailable", "Unreal bridge is not ready");
         }
 
         if (cmd == "__scum_simple_rcon_chat_probe__")
         {
             const auto chat = m_real_chat.probe();
-            return chat.success ? chat.message : "error: " + chat.message;
+            return chat.success ? chat.message : structured_error("chat_probe_failed", chat.message);
         }
 
         // Ordinary SendChat is intentionally separate from admin-command
@@ -104,7 +110,7 @@ namespace simple_rcon
         const auto chat = m_real_chat.dispatch_if_chat(cmd);
         if (chat.handled)
         {
-            return chat.success ? chat.message : "error: " + chat.message;
+            return chat.success ? chat.message : structured_error("chat_delivery_failed", chat.message);
         }
 
         // Native AdminCommand execution deliberately occurs before the
@@ -114,33 +120,33 @@ namespace simple_rcon
         const auto native = m_native_admin.execute(cmd);
         if (native.attempted)
         {
-            return native.success ? native.message : "error: " + native.message;
+            return native.success ? native.message : structured_error("native_admin_failed", native.message);
         }
 
         if (cmd == "__scum_simple_rcon_probe__")
         {
             const auto probe = m_native_admin.probe();
-            return probe.success ? probe.message : "error: " + probe.message;
+            return probe.success ? probe.message : structured_error("native_admin_probe_failed", probe.message);
         }
 
         refresh_admin_ids_locked();
         const std::string admin_id = selected_admin_id_locked();
         if (m_require_configured_admin && admin_id.empty())
         {
-            return "error: no valid SteamID64 found in AdminUsers.ini: " + path_to_utf8(m_admin_users_file);
+            return structured_error("admin_identity_missing", "AdminUsers.ini contains no valid SteamID64");
         }
 
         std::string context_detail;
         auto* context = resolve_server_context(context_detail);
         if (!context)
         {
-            return "error: no server execution context: " + context_detail;
+            return structured_error("server_context_unavailable", "no server execution context: " + context_detail);
         }
 
         std::string dispatch_detail;
         if (!process_server_console(context, widen_utf8(cmd), dispatch_detail))
         {
-            return "error: server console dispatch failed: " + dispatch_detail + "; use !exec <SteamID64> <command> for a native AdminCommand";
+            return structured_error("server_console_failed", "server console dispatch failed: " + dispatch_detail + "; use !exec <SteamID64> <command> for a native AdminCommand");
         }
 
         return "ok: server-console-dispatched '" + cmd + "'" +

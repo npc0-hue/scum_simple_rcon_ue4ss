@@ -34,14 +34,14 @@ namespace
     using RC::Unreal::UFunction;
     using RC::Unreal::UObject;
 
-    // These values are pinned to the verified SCUM 1.3.3 server executable.
+    // These values are pinned to the current verified SCUM server executable.
     // The image fingerprint and both function prologues are checked before use;
     // a different build fails closed until its offsets are independently
     // verified. Scanning the multi-megabyte .text section on the game thread is
     // deliberately avoided because it exceeds the RCON command deadline.
-    constexpr uint32_t k_expected_image_size = 0x07FC5000;
-    constexpr uint32_t k_expected_timestamp = 0x6B0402B4;
-    constexpr uintptr_t k_build_function_rva = 0x18E2300;
+    constexpr uint32_t k_expected_image_size = 0x07FD2000;
+    constexpr uint32_t k_expected_timestamp = 0x6B0E9571;
+    constexpr uintptr_t k_build_function_rva = 0x18E27F0;
     constexpr std::array<uint8_t, 24> k_build_signature{
         0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48,
         0x83, 0xEC, 0x30, 0x48, 0x8B, 0xF9, 0x0F, 0x29,
