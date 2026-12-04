@@ -37,7 +37,7 @@ namespace
     // method prologue is checked so that the adjacent executor slot is derived
     // only after a unique runtime consensus. No SCUM build fingerprint or
     // build-specific function address is compiled into the mod.
-    constexpr std::array<uint8_t, 24> k_response_signature{
+    constexpr std::array<uint8_t, 24> k_response_prologue{
         0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
         0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x59, 0x20,
     };
@@ -502,10 +502,10 @@ namespace simple_rcon
                     for (const auto& [verb, cdo] : state.verbs)
                     {
                         const auto response = vtable_slot(cdo, slot);
-                        std::array<uint8_t, k_response_signature.size()> prologue{};
+                        std::array<uint8_t, k_response_prologue.size()> prologue{};
                         if (!function_is_executable(response) ||
                             !safe_read(reinterpret_cast<const void*>(response), prologue.data(), prologue.size()) ||
-                            prologue != k_response_signature)
+                            prologue != k_response_prologue)
                         {
                             continue;
                         }
@@ -553,10 +553,10 @@ namespace simple_rcon
                 for (const auto& [verb, cdo] : state.verbs)
                 {
                     const auto response = vtable_slot(cdo, selected_slot);
-                    std::array<uint8_t, k_response_signature.size()> prologue{};
+                    std::array<uint8_t, k_response_prologue.size()> prologue{};
                     if (!function_is_executable(response) ||
                         !safe_read(reinterpret_cast<const void*>(response), prologue.data(), prologue.size()) ||
-                        prologue != k_response_signature)
+                        prologue != k_response_prologue)
                     {
                         continue;
                     }
@@ -599,13 +599,13 @@ namespace simple_rcon
                 detail = "AdminCommand 0x290 response function is no longer executable";
                 return false;
             }
-            std::array<uint8_t, k_response_signature.size()> response_prologue{};
+            std::array<uint8_t, k_response_prologue.size()> response_prologue{};
             if (!safe_read(reinterpret_cast<const void*>(state.native_response), response_prologue.data(),
                            response_prologue.size()) ||
-                response_prologue != k_response_signature)
+                response_prologue != k_response_prologue)
             {
                 state.native_response = 0;
-                detail = "AdminCommand 0x290 response function no longer matches the verified signature";
+                detail = "AdminCommand response function no longer matches the required prologue";
                 return false;
             }
 
