@@ -36,9 +36,11 @@ RCON TCP worker
 - Construct the registered command class with that real controller as its Outer.
   Validate the class, vtable slot and Outer before the native call. Never create a
   synthetic controller, pawn, interface pointer or network connection.
-- Resolve the native executor only through its exact, build-specific signature.
-  Derive its vtable slot from live command CDOs. On zero or multiple matches or
-  inconsistent slots, fail closed and do not call a guessed address.
+- Resolve the native executor from live `AdminCommand` CDO vtables at runtime.
+  Require one unique response-slot consensus, a matching response prologue, and
+  adjacent executor slots across the registry. On zero or multiple matches or
+  inconsistent slots, fail closed and do not call a guessed address. Do not pin
+  a SCUM build fingerprint or build-specific function RVA.
 - A native exception leaves execution status unknown, latches native dispatch
   off, and forbids automatic retry until the SCUM process restarts.
 - Unprefixed server-console commands still read valid administrator SteamID64

@@ -4,7 +4,6 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
-#include <cstring>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -34,20 +33,10 @@ namespace
     using RC::Unreal::UFunction;
     using RC::Unreal::UObject;
 
-    // These values are pinned to the current verified SCUM server executable.
-    // The image fingerprint and both function prologues are checked before use;
-    // a different build fails closed until its offsets are independently
-    // verified. Scanning the multi-megabyte .text section on the game thread is
-    // deliberately avoided because it exceeds the RCON command deadline.
-    constexpr uint32_t k_expected_image_size = 0x07FD2000;
-    constexpr uint32_t k_expected_timestamp = 0x6B0E9571;
-    constexpr uintptr_t k_build_function_rva = 0x18E27F0;
-    constexpr std::array<uint8_t, 24> k_build_signature{
-        0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48,
-        0x83, 0xEC, 0x30, 0x48, 0x8B, 0xF9, 0x0F, 0x29,
-        0x74, 0x24, 0x20, 0x48, 0x8D, 0x4C, 0x24, 0x40,
-    };
-    constexpr uintptr_t k_build_signature_offset = 4;
+    // Resolve the executor from the live AdminCommand CDO vtables. The response
+    // method prologue is checked so that the adjacent executor slot is derived
+    // only after a unique runtime consensus. No SCUM build fingerprint or
+    // build-specific function address is compiled into the mod.
     constexpr std::array<uint8_t, 24> k_response_signature{
         0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
         0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x59, 0x20,
@@ -301,68 +290,6 @@ namespace
         return output.str();
     }
 
-    auto resolve_build_signature(uintptr_t& signature_body, std::string& detail) -> bool
-    {
-        const auto module = reinterpret_cast<uintptr_t>(::GetModuleHandleW(nullptr));
-        if (!module)
-        {
-            detail = "GetModuleHandleW(nullptr) failed";
-            return false;
-        }
-        const auto* image = reinterpret_cast<const uint8_t*>(module);
-        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
-        if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 ||
-            static_cast<size_t>(dos->e_lfanew) > 0x1000)
-        {
-            detail = "SCUM main module has no valid DOS header";
-            return false;
-        }
-        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + dos->e_lfanew);
-        if (nt->Signature != IMAGE_NT_SIGNATURE ||
-            nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
-            nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
-        {
-            detail = "SCUM main module is not an x64 PE image";
-            return false;
-        }
-        if (nt->FileHeader.TimeDateStamp != k_expected_timestamp ||
-            nt->OptionalHeader.SizeOfImage != k_expected_image_size)
-        {
-            std::ostringstream output;
-            output << "SCUM build fingerprint mismatch: timestamp=0x" << std::hex
-                   << nt->FileHeader.TimeDateStamp << " image_size=0x"
-                   << nt->OptionalHeader.SizeOfImage << " expected_timestamp=0x"
-                   << k_expected_timestamp << " expected_image_size=0x"
-                   << k_expected_image_size;
-            detail = output.str();
-            return false;
-        }
-
-        const auto build_offset = k_build_function_rva + k_build_signature_offset;
-        if (build_offset > nt->OptionalHeader.SizeOfImage ||
-            k_build_signature.size() > nt->OptionalHeader.SizeOfImage - build_offset)
-        {
-            detail = "verified AdminCommand build function lies outside the SCUM image";
-            return false;
-        }
-        const auto next_signature_body = module + k_build_function_rva;
-        if (std::memcmp(image + build_offset, k_build_signature.data(), k_build_signature.size()) != 0)
-        {
-            detail = "verified AdminCommand build signature does not match the running SCUM executable";
-            return false;
-        }
-        if (!function_is_executable(next_signature_body))
-        {
-            detail = "verified AdminCommand build function is not executable in the SCUM image";
-            return false;
-        }
-
-        signature_body = next_signature_body;
-        detail = "SCUM build fingerprint matched; build=module+0x" + format_rva(k_build_function_rva) +
-                 "; signature_offset=0x" + format_rva(k_build_signature_offset);
-        return true;
-    }
-
     auto get_user_id(UObject* controller, UFunction* function, std::string& steam_id) -> bool
     {
         if (!live(controller) || !function || function->GetParmsSize() != sizeof(FString))
@@ -398,7 +325,6 @@ namespace simple_rcon
         UFunction* get_user_id{};
         UObject* registry{};
         uintptr_t native_response{};
-        uintptr_t signature_body{};
         size_t executor_slot{};
         size_t response_slot{};
         std::unordered_map<std::string, UObject*> verbs;
@@ -567,24 +493,9 @@ namespace simple_rcon
                 detail = "native execution is disabled after an exception; restart required";
                 return false;
             }
-            if (!state.signature_body)
-            {
-                if (!resolve_build_signature(state.signature_body, state.executor_detail))
-                {
-                    state.signature_body = 0;
-                    detail = state.executor_detail;
-                    return false;
-                }
-            }
-            if (!function_is_executable(state.signature_body))
-            {
-                detail = "verified AdminCommand build function is no longer executable in the SCUM image";
-                return false;
-            }
-
             if (!state.native_response)
             {
-                std::unordered_map<size_t, size_t> signature_slots;
+                std::unordered_map<size_t, size_t> response_slots;
                 std::unordered_map<size_t, std::string> slot_examples;
                 for (const auto slot : k_response_vtable_candidates)
                 {
@@ -598,7 +509,7 @@ namespace simple_rcon
                         {
                             continue;
                         }
-                        ++signature_slots[slot];
+                        ++response_slots[slot];
                         if (slot_examples[slot].empty())
                         {
                             slot_examples[slot] = verb;
@@ -609,7 +520,7 @@ namespace simple_rcon
                 size_t selected_slot{};
                 size_t selected_count{};
                 size_t second_count{};
-                for (const auto& [slot, count] : signature_slots)
+                for (const auto& [slot, count] : response_slots)
                 {
                     if (count > selected_count)
                     {
@@ -629,7 +540,7 @@ namespace simple_rcon
                     std::ostringstream output;
                     output << "AdminCommand response vtable consensus unavailable: verbs="
                            << state.verbs.size() << " selected_slot=0x" << format_slot(selected_slot)
-                           << " signature_matches=" << selected_count << " runner_up=" << second_count;
+                           << " response_matches=" << selected_count << " runner_up=" << second_count;
                     if (selected_slot && !slot_examples[selected_slot].empty())
                     {
                         output << " example='" << slot_examples[selected_slot] << "'";
@@ -735,7 +646,6 @@ namespace simple_rcon
             {
                 state.executor_detail += " (example='" + incompatible_example + "')";
             }
-            state.executor_detail += "; signature=module+0x" + format_rva(module_rva(state.signature_body));
             detail = state.executor_detail;
             return true;
         }
