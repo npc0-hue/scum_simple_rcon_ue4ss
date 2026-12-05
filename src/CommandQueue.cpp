@@ -1,6 +1,60 @@
 #include "CommandQueue.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <exception>
+#include <string_view>
+
+namespace
+{
+    constexpr std::size_t max_exception_detail_bytes = 360;
+
+    std::string structured_error(std::string_view code, std::string_view detail)
+    {
+        return "error: code=" + std::string{code} + "; detail=" + std::string{detail};
+    }
+
+    std::string sanitized_exception_detail(const char* raw)
+    {
+        std::string detail = raw == nullptr ? std::string{} : std::string{raw};
+        std::string printable;
+        printable.reserve(std::min<std::size_t>(detail.size(), max_exception_detail_bytes));
+
+        bool pending_space = false;
+        for (const unsigned char value : detail)
+        {
+            if (std::isspace(value) != 0)
+            {
+                pending_space = !printable.empty();
+                continue;
+            }
+            if (value < 0x20 || value > 0x7e)
+            {
+                if (!printable.empty())
+                {
+                    pending_space = true;
+                }
+                continue;
+            }
+            if (pending_space && printable.size() < max_exception_detail_bytes)
+            {
+                printable.push_back(' ');
+            }
+            pending_space = false;
+            if (printable.size() >= max_exception_detail_bytes)
+            {
+                break;
+            }
+            printable.push_back(static_cast<char>(value));
+        }
+
+        if (printable.empty())
+        {
+            return "unspecified game-thread exception";
+        }
+        return printable;
+    }
+}
 
 namespace simple_rcon
 {
@@ -16,7 +70,7 @@ namespace simple_rcon
             std::scoped_lock lock{m_mutex};
             if (m_stopping)
             {
-                return "error: command queue is shutting down";
+                return structured_error("game_thread_queue_stopped", "command queue stopped before submission");
             }
             m_tasks.push(task);
         }
@@ -25,7 +79,7 @@ namespace simple_rcon
         {
             return future.get();
         }
-        return "error: command timed out waiting for the game thread";
+        return structured_error("game_thread_timeout", "command timed out waiting for the game thread");
     }
 
     int CommandQueue::drain(int max_items)
@@ -50,11 +104,11 @@ namespace simple_rcon
             }
             catch (const std::exception& e)
             {
-                task->result.set_value(std::string{"error: exception while executing command: "} + e.what());
+                task->result.set_value(structured_error("game_thread_execution_failed", sanitized_exception_detail(e.what())));
             }
             catch (...)
             {
-                task->result.set_value("error: unknown exception while executing command");
+                task->result.set_value(structured_error("game_thread_unknown_exception", "unknown exception while executing command"));
             }
             ++drained;
         }
@@ -71,7 +125,7 @@ namespace simple_rcon
         }
         while (!pending.empty())
         {
-            pending.front()->result.set_value("error: command queue stopped before execution");
+            pending.front()->result.set_value(structured_error("game_thread_queue_stopped", "command queue stopped before execution"));
             pending.pop();
         }
     }

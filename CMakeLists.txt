@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.20)
 set(TARGET scum_simple_rcon)
 project(${TARGET} LANGUAGES CXX)
 
+include(CTest)
+
 add_library(${TARGET} SHARED
     src/dllmain.cpp
     src/SimpleRconMod.cpp
@@ -103,6 +105,16 @@ endif()
 
 target_include_directories(${TARGET} PRIVATE ${UE4SS_INCLUDE_DIRS})
 target_link_libraries(${TARGET} PRIVATE ws2_32)
+
+if(BUILD_TESTING)
+    add_executable(scum_simple_rcon_command_queue_test
+        tests/command_queue_test.cpp
+        src/CommandQueue.cpp
+    )
+    target_compile_features(scum_simple_rcon_command_queue_test PRIVATE cxx_std_20)
+    target_include_directories(scum_simple_rcon_command_queue_test PRIVATE include)
+    add_test(NAME scum_simple_rcon_command_queue_test COMMAND scum_simple_rcon_command_queue_test)
+endif()
 
 # UE4SS declares its API as __declspec(dllimport) for mods, so the link needs an
 # import library. Building all of UE4SS just to obtain one would drag in its Rust

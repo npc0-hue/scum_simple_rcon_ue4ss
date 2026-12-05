@@ -32,6 +32,14 @@ broken drain is distinguishable from a failing command. A healthy result is
 EngineTick hook is missing, or is installed but has never fired, it returns
 `DEGRADED` with the reason instead of failing every later command as a timeout.
 
+Game-thread failures use the same bounded structured response envelope as the
+other extension errors. An exception thrown by `ProcessConsoleExec`, chat
+delivery, or native admin dispatch returns
+`error: code=game_thread_execution_failed; detail=<bounded reason>`; queue
+timeouts and shutdown use dedicated `game_thread_*` codes. The reason is
+sanitized to one printable line so Run can show the actionable game-thread
+failure without persisting the command or a host path.
+
 Native AdminCommands require an explicitly selected online execution context because SCUM's executor dereferences the real player controller and pawn. `SendChat` does not need `AdminUsers.ini`, but it also requires each recipient to be online with a real network-backed controller. A player-targeted notification needs its recipient online to be delivered or displayed. The selected native context does not imply that the command affects only that player.
 
 ## Example commands

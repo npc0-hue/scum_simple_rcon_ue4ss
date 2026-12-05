@@ -36,6 +36,14 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Game__Shipping__Win64
 cmake --build build --target scum_simple_rcon
 ```
 
+The command-queue error-envelope regression test has no Unreal or Windows
+dependency and can run on the build host:
+
+```sh
+c++ -std=c++20 -pthread -Iinclude src/CommandQueue.cpp tests/command_queue_test.cpp -o /tmp/scum-command-queue-test
+/tmp/scum-command-queue-test
+```
+
 Output package:
 
 ```text

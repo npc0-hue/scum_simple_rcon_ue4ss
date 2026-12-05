@@ -29,6 +29,10 @@ RCON TCP worker
 
 ## Admin-command route
 
+- A game-thread executor exception must become a bounded structured RCON error
+  (`game_thread_execution_failed`) with a sanitized actionable detail. Queue
+  timeout and shutdown results use `game_thread_timeout` and
+  `game_thread_queue_stopped` so Run can project the exact failure.
 - Native dispatch uses `!exec <SteamID64> <AdminCommand> [arguments]`. The ID
   must match exactly one live network-backed `ConZPlayerController`, and that
   controller must have a live `Prisoner` pawn and implement
