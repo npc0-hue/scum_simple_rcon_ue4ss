@@ -7,7 +7,7 @@ This intentionally implements only the scope requested:
 - UE4SS C++ mod lifecycle: `start_mod`, `uninstall_mod`, `on_unreal_init`.
 - Source RCON server: TCP listener, password auth, request/response packet framing, multi-packet replies.
 - Game-thread queue: RCON worker threads enqueue commands; EngineTick drains and executes them.
-- Native AdminCommand execution: `!exec <SteamID64> <command> [arguments]` resolves one exact online player, uses that player's real network-backed `ConZPlayerController` and live `Prisoner`, then invokes SCUM's native `AdminCommand` executor. It never creates a synthetic controller, pawn, interface or connection.
+- Native AdminCommand execution: `!exec <SteamID64> <command> [arguments]` resolves one exact player, uses that player's real `ConZPlayerController` and live `Prisoner`, then invokes SCUM's native `AdminCommand` executor. Online controllers are preferred; a uniquely retained server-side controller may support location-based delivery after logout. It never creates a synthetic controller, pawn, interface or connection.
 - Unified RCON endpoint: normal admin commands and notifications enter through the authenticated, game-thread queue. `SendChat` has a deliberate chat-only branch: it uses SCUM `MiscStatics:SendChatLineToPlayer` against real, online target controllers, never a fabricated or arbitrary `PlayerRpcChannel`.
 - Console-command identity guard: unprefixed fallback commands require `SCUM/Saved/Config/WindowsServer/AdminUsers.ini` to contain a valid SteamID64 unless disabled in config. Native `!exec` uses its explicit online execution context.
 
@@ -23,7 +23,7 @@ without updating a compiled build fingerprint or function address.
 2. The mod reads `ue4ss/Mods/scum_simple_rcon/config.ini`.
 3. If the password is still `CHANGE_ME_BEFORE_USE`, the listener refuses to start.
 4. After RCON auth, any command except `rcon.status`, `rcon.admins`, and `rcon.help` is queued to the game thread. `rcon.dispatch` and `rcon.chat` are safe game-thread diagnostics.
-5. For `!exec`, the game thread resolves the exact SteamID to a live network-backed controller and verifies its `Prisoner` and `AdminCommandExecutor`. The command is constructed with that real controller as Outer.
+5. For `!exec`, the game thread resolves the exact SteamID to one live controller, preferring an active network connection and otherwise allowing one uniquely retained server-side controller, then verifies its `Prisoner` and `AdminCommandExecutor`. The command is constructed with that real controller as Outer.
 6. The mod derives the shared response method and its adjacent executor slot from live `AdminCommand` CDO vtables, requires one unique consensus across the registry, verifies the response prologue, and then calls the selected command's own executor. No SCUM image fingerprint or build-specific function address is pinned. A contract mismatch or native exception fails closed. Unprefixed Unreal console commands use the server-console fallback.
 
 `rcon.status` reports whether the game-thread consumer is actually alive, so a
@@ -40,7 +40,7 @@ timeouts and shutdown use dedicated `game_thread_*` codes. The reason is
 sanitized to one printable line so Run can show the actionable game-thread
 failure without persisting the command or a host path.
 
-Native AdminCommands require an explicitly selected online execution context because SCUM's executor dereferences the real player controller and pawn. `SendChat` does not need `AdminUsers.ini`, but it also requires each recipient to be online with a real network-backed controller. A player-targeted notification needs its recipient online to be delivered or displayed. The selected native context does not imply that the command affects only that player.
+Native AdminCommands require an explicitly selected real controller and pawn because SCUM's executor dereferences both. A connected controller is preferred; if that exact player has just logged out but the server has retained one controller object, location-based commands can continue with that retained Outer. `SendChat` does not need `AdminUsers.ini`, but it still requires each recipient to be online with a real network-backed controller. A player-targeted notification needs its recipient online to be delivered or displayed. The selected native context does not imply that the command affects only that player.
 
 ## Example commands
 
@@ -58,7 +58,7 @@ SendNotification 2 0 "Welcome!" 7656119XXXXXXXXXX
 ```
 
 For `!exec`, the supplied SteamID is required and must match exactly one
-connected controller. It selects SCUM's execution context and is not appended to
+connected or uniquely retained controller. It selects SCUM's execution context and is not appended to
 the native command arguments. For `SendChat`, an omitted SteamID broadcasts by
 resolving and sending once to each real online controller. A supplied SteamID
 routes only to that controller. Chat requires the controller's inherited `Player`

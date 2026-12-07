@@ -93,7 +93,8 @@ player's exact 17-digit SteamID64 as the execution context:
 mcrcon -H 127.0.0.1 -P 27015 -p use-a-real-password "!exec 7656119XXXXXXXXXX CheckServerTime"
 ```
 
-`!exec` requires a live network-backed `ConZPlayerController`, a live `Prisoner`
+`!exec` prefers a live network-backed `ConZPlayerController`; after logout it can
+use the exact player's uniquely retained controller, and it always requires a live `Prisoner`
 pawn, and the real `AdminCommandExecutor` interface. It never creates a dummy
 player. The first SteamID selects the execution context and is not appended to
 the native arguments.

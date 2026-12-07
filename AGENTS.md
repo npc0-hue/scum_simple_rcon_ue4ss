@@ -34,9 +34,12 @@ RCON TCP worker
   timeout and shutdown results use `game_thread_timeout` and
   `game_thread_queue_stopped` so Run can project the exact failure.
 - Native dispatch uses `!exec <SteamID64> <AdminCommand> [arguments]`. The ID
-  must match exactly one live network-backed `ConZPlayerController`, and that
-  controller must have a live `Prisoner` pawn and implement
-  `AdminCommandExecutor`.
+  must match exactly one live `ConZPlayerController`; an online controller is
+  preferred. When the exact controller no longer has an active network
+  connection, a uniquely retained controller may supply the server-side Outer
+  while commands still require its live `Prisoner` pawn and
+  `AdminCommandExecutor` interface. This keeps location-based offline gift
+  delivery working without creating a synthetic player context.
 - Construct the registered command class with that real controller as its Outer.
   Validate the class, vtable slot and Outer before the native call. Never create a
   synthetic controller, pawn, interface pointer or network connection.
@@ -78,9 +81,9 @@ RCON TCP worker
 - Keep command parsing and messages UTF-8-safe. Quoted RCON arguments contain
   spaces; do not append shell-style inline comments to command examples.
 - Keep `SendChat` semantics separate from notifications and native admin
-  commands. A chat recipient and a native execution context must both be online;
-  the native context is selected explicitly and must not be the first online
-  player by accident.
+  commands. Chat recipients must be online. Native execution selects the exact
+  SteamID explicitly and may use its uniquely retained server-side controller
+  after logout; it must not select the first online player by accident.
 - Update `README.md` and `INSTALL.md` with every externally visible behavior
   change. Describe what this repository does; do not retain stale feature
   comparison or proprietary-bundle claims.

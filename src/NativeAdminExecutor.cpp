@@ -332,6 +332,7 @@ namespace simple_rcon
         std::string executor_detail{"not resolved yet"};
         std::string response_detail{"not resolved yet"};
         std::string context_detail{"no command executed yet"};
+        bool context_network_backed{};
         bool native_faulted{};
     };
 
@@ -650,12 +651,32 @@ namespace simple_rcon
             return true;
         }
 
-        auto find_controller(NativeAdminExecutor::RuntimeState& state, std::string_view steam_id, std::string& detail) -> UObject*
+        auto controller_network_backed(NativeAdminExecutor::RuntimeState& state, UObject* controller) -> bool
+        {
+            // APlayerController retains the inherited Player reference. Some
+            // SCUM builds also expose a NetConnection property directly, so
+            // accept either live shape while still requiring a real engine
+            // NetConnection object.
+            for (const auto* property_name : {STR("Player"), STR("NetConnection")})
+            {
+                auto* connection = object_property(controller, property_name);
+                if (live(connection) && connection->GetClassPrivate() &&
+                    class_is_child_of(connection->GetClassPrivate(), state.net_connection_base))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        auto find_controller(NativeAdminExecutor::RuntimeState& state,
+                             std::string_view steam_id,
+                             bool& network_backed,
+                             std::string& detail) -> UObject*
         {
             std::vector<UObject*> controllers;
             RC::Unreal::UObjectGlobals::FindAllOf(STR("ConZPlayerController"), controllers);
-            UObject* result{};
-            size_t matches{};
+            std::vector<UObject*> matching;
             for (auto* object : controllers)
             {
                 if (!live(object) || !object->GetClassPrivate() ||
@@ -663,26 +684,52 @@ namespace simple_rcon
                 {
                     continue;
                 }
-                auto* connection = object_property(object, STR("NetConnection"));
-                if (!live(connection) || !connection->GetClassPrivate() ||
-                    !class_is_child_of(connection->GetClassPrivate(), state.net_connection_base))
-                {
-                    continue;
-                }
                 std::string candidate_id;
                 if (get_user_id(object, state.get_user_id, candidate_id) && candidate_id == steam_id)
                 {
-                    result = object;
-                    ++matches;
+                    matching.emplace_back(object);
                 }
             }
-            if (matches != 1)
+
+            UObject* online{};
+            size_t online_matches{};
+            for (auto* candidate : matching)
             {
-                detail = matches == 0 ? "target SteamID is not connected with a live network controller" :
-                                        "target SteamID matched multiple live controllers";
+                if (controller_network_backed(state, candidate))
+                {
+                    online = candidate;
+                    ++online_matches;
+                }
+            }
+            if (online_matches == 1)
+            {
+                network_backed = true;
+                detail = "target SteamID matched one online controller";
+                return online;
+            }
+            if (online_matches > 1)
+            {
+                detail = "target SteamID matched multiple online controllers";
                 return nullptr;
             }
-            return result;
+            if (matching.size() == 1)
+            {
+                // The server-side AdminCommand executor only needs a real
+                // controller Outer and live Prisoner. A just-disconnected or
+                // restart-retained controller remains usable for location-based
+                // commands, while the exact SteamID and live Pawn checks below
+                // prevent guessing or selecting an unrelated player.
+                network_backed = false;
+                detail = "target SteamID matched one retained controller without an active network connection";
+                return matching.front();
+            }
+            if (matching.size() > 1)
+            {
+                detail = "target SteamID matched multiple live controller objects";
+                return nullptr;
+            }
+            detail = "target SteamID is not present in the live controller set";
+            return nullptr;
         }
 
         auto call_native(uintptr_t function, UObject* instance, RC::Unreal::TArray<FString>* arguments,
@@ -825,7 +872,8 @@ namespace simple_rcon
             return result;
         }
 
-        const auto controller = find_controller(*m_state, tokens[1], detail);
+        bool network_backed{};
+        const auto controller = find_controller(*m_state, tokens[1], network_backed, detail);
         if (!controller)
         {
             result.message = detail;
@@ -885,7 +933,9 @@ namespace simple_rcon
             return result;
         }
         m_state->context_detail = "steam=" + tokens[1] + "; prisoner=live; slot=0x" +
-                                  format_slot(m_state->executor_slot);
+                                  format_slot(m_state->executor_slot) +
+                                  "; network=" + (network_backed ? "online" : "retained");
+        m_state->context_network_backed = network_backed;
         if (!executed)
         {
             result.message = "SCUM AdminCommand returned false for '" + tokens[2] + "'";
