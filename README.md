@@ -62,7 +62,9 @@ connected or uniquely retained controller. It selects SCUM's execution context a
 the native command arguments. For `SendChat`, an omitted SteamID broadcasts by
 resolving and sending once to each real online controller. A supplied SteamID
 routes only to that controller. Chat requires the controller's inherited `Player`
-object to be a real `UNetConnection`.
+object to be a real `UNetConnection`. The current SCUM `SendChatLineToPlayer`
+schema also includes `ShouldCopyToClientClipboard`; the mod writes it as `false`
+so normal chat is displayed without copying the text to the player's clipboard.
 
 The last example is a broadcast only to real online players. Do not add an
 inline `# ...` comment to an RCON command: it is command text, not a shell
@@ -72,7 +74,9 @@ Run `rcon.chat` after world load to validate the non-admin chat route without
 sending anything. A healthy result contains `real chat dispatcher ready` and
 reports the number of real online controllers; zero is valid on an empty server.
 
-Do not prefix commands with `#`; if you do, this mod strips one leading `#` before dispatch.
+Do not prefix commands with `#`; if you do, this mod ignores surrounding
+whitespace and strips one leading `#` before dispatch. Both `SendChat 4
+"Welcome"` and ` #SendChat 4 "Welcome"` therefore take the same public-chat path.
 
 ## AdminUsers.ini
 

@@ -175,7 +175,38 @@ namespace
         {
             return "<null>";
         }
-        return property_name(property) + ":" + narrow(property->GetClass().GetName());
+        std::ostringstream output;
+        output << property_name(property)
+               << ':' << narrow(property->GetClass().GetName())
+               << ":off=" << property->GetOffset_Internal()
+               << ":size=" << property->GetSize();
+        return output.str();
+    }
+
+    auto parameter_diagnostics(UFunction* function) -> std::string
+    {
+        std::ostringstream output;
+        output << "params_bytes=" << function->GetPropertiesSize() << " detail=";
+        bool first = true;
+        for (FProperty* property : RC::Unreal::TFieldRange<FProperty>(function, RC::Unreal::EFieldIterationFlags::IncludeDeprecated))
+        {
+            if (!property || !is_parameter(property))
+            {
+                continue;
+            }
+            if (!first)
+            {
+                output << ',';
+            }
+            first = false;
+            output << property_description(property)
+                   << ":flags=" << static_cast<uint64_t>(property->GetPropertyFlags());
+        }
+        if (first)
+        {
+            output << "none";
+        }
+        return output.str();
     }
 
     auto is_chat_type_property(FProperty* property) -> bool
@@ -302,6 +333,17 @@ namespace
             }
         }
 
+        auto write_bool(FProperty* property, bool value) -> bool
+        {
+            auto* bool_property = RC::Unreal::CastField<RC::Unreal::FBoolProperty>(property);
+            if (!bool_property || !contains(property->GetOffset_Internal(), property->GetSize()))
+            {
+                return false;
+            }
+            bool_property->SetPropertyValueInContainer(m_storage, value);
+            return true;
+        }
+
         auto read_string(FProperty* property) const -> std::optional<std::string>
         {
             if (!property || !property->IsA<RC::Unreal::FStrProperty>() || !contains(property->GetOffset_Internal(), sizeof(FString)))
@@ -333,6 +375,7 @@ namespace
         FProperty* world_context{};
         FProperty* message{};
         FProperty* message_type{};
+        FProperty* copy_to_client_clipboard{};
         std::string detail;
     };
 
@@ -348,6 +391,7 @@ namespace
         std::vector<FProperty*> objects;
         std::vector<FProperty*> strings;
         std::vector<FProperty*> numeric;
+        std::vector<FProperty*> booleans;
         std::vector<std::string> unsupported;
 
         for (FProperty* property : RC::Unreal::TFieldRange<FProperty>(function, RC::Unreal::EFieldIterationFlags::IncludeDeprecated))
@@ -384,6 +428,10 @@ namespace
             {
                 numeric.emplace_back(property);
             }
+            else if (property->IsA<RC::Unreal::FBoolProperty>() && name.find("clipboard") != std::string::npos)
+            {
+                booleans.emplace_back(property);
+            }
             else
             {
                 unsupported.emplace_back(property_description(property));
@@ -393,23 +441,22 @@ namespace
         if (objects.size() == 1) schema.target_controller = objects.front();
         if (strings.size() == 1) schema.message = strings.front();
         if (numeric.size() == 1) schema.message_type = numeric.front();
+        if (booleans.size() == 1) schema.copy_to_client_clipboard = booleans.front();
 
         if (schema.target_controller && schema.message && schema.message_type && unsupported.empty() &&
-            objects.size() == 1 && strings.size() == 1 && numeric.size() == 1)
+            objects.size() == 1 && strings.size() == 1 && numeric.size() == 1 && booleans.size() <= 1)
         {
             schema.detail = "schema=" + property_description(schema.target_controller) + "," +
                             property_description(schema.message) + "," +
                             property_description(schema.message_type);
+            if (schema.copy_to_client_clipboard)
+            {
+                schema.detail += "," + property_description(schema.copy_to_client_clipboard);
+            }
             return true;
         }
 
-        std::ostringstream output;
-        output << "unsupported SendChatLineToPlayer parameter schema";
-        for (FProperty* property : objects) output << "; object=" << property_description(property);
-        for (FProperty* property : strings) output << "; string=" << property_description(property);
-        for (FProperty* property : numeric) output << "; numeric=" << property_description(property);
-        for (const auto& property : unsupported) output << "; unsupported=" << property;
-        schema.detail = output.str();
+        schema.detail = "unsupported SendChatLineToPlayer parameter schema " + parameter_diagnostics(function);
         return false;
     }
 
@@ -560,7 +607,8 @@ namespace simple_rcon
                 !parameters.write_object(schema.target_controller, target_controller) ||
                 (schema.world_context && !parameters.write_object(schema.world_context, target_controller)) ||
                 !parameters.write_string(schema.message, message) ||
-                !parameters.write_small_integer(schema.message_type, type))
+                !parameters.write_small_integer(schema.message_type, type) ||
+                (schema.copy_to_client_clipboard && !parameters.write_bool(schema.copy_to_client_clipboard, false)))
             {
                 detail = "could not populate SendChatLineToPlayer parameters; " + schema.detail;
                 return false;

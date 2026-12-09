@@ -317,13 +317,15 @@ namespace simple_rcon
 
     std::string ScumBridge::trim_command(std::string s)
     {
-        if (!s.empty() && s[0] == '#')
-        {
-            s.erase(s.begin());
-        }
         const auto not_space = [](unsigned char c) { return c != ' ' && c != '\t' && c != '\r' && c != '\n'; };
         s.erase(s.begin(), std::find_if(s.begin(), s.end(), not_space));
         s.erase(std::find_if(s.rbegin(), s.rend(), not_space).base(), s.end());
+        if (!s.empty() && s[0] == '#')
+        {
+            s.erase(s.begin());
+            s.erase(s.begin(), std::find_if(s.begin(), s.end(), not_space));
+            s.erase(std::find_if(s.rbegin(), s.rend(), not_space).base(), s.end());
+        }
         return s;
     }
 }

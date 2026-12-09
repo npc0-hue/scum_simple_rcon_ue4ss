@@ -8,8 +8,8 @@ namespace simple_rcon
     /**
      * Handles ordinary SCUM chat independently of AdminCommand dispatch.
      *
-     * It never creates or picks an arbitrary PlayerRpcChannel.  A targeted
-     * chat message is sent only after a configured SteamID is matched against
+     * It never creates or picks an arbitrary PlayerRpcChannel. A targeted
+     * chat message is sent only after the requested SteamID is matched against
      * a real, currently network-backed ConZPlayerController whose Player is a
      * live UNetConnection. Broadcast chat is the same operation performed
      * once for each such controller.

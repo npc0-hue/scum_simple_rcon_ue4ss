@@ -104,6 +104,19 @@ a real online recipient. Unprefixed fallback commands still use the optional
 `AdminUsers.ini` guard and intentionally do not fall back to the first online
 player.
 
+Current SCUM builds expose `ShouldCopyToClientClipboard` as the final
+`SendChatLineToPlayer` parameter. The mod writes it as `false`, so ordinary chat
+is displayed without copying the line to the player's clipboard. Broadcast by
+omitting the SteamID:
+
+```text
+SendChat 4 "欢迎 xxx 加入服务器"
+```
+
+This is ordinary in-game public chat: every real online player can see it, and
+no administrator needs to be online. Use the SCUM `Announce` console command
+when a message should use the prominent server-announcement banner.
+
 Wait until the SCUM world has loaded, then run `rcon.status`, `rcon.admins`, and
 `rcon.dispatch`. A healthy native probe reports the live response function, the
 derived response/executor vtable slots, and how many registered commands match
